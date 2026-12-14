@@ -884,7 +884,7 @@
   const grpObjs = () => (S.grp ? S.grp.ids.map((id) => findObj(S.grp.page, id)).filter(Boolean) : []);
   function grpBox(list) {
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-    list.forEach((o) => { const q = bbox(o); a = Math.min(a, q.x); b = Math.min(b, q.y); c = Math.max(c, q.x + q.w); d = Math.max(d, q.y + q.h); });
+    list.forEach((o) => { if (o.type === 'eraser') return; const q = bbox(o); a = Math.min(a, q.x); b = Math.min(b, q.y); c = Math.max(c, q.x + q.w); d = Math.max(d, q.y + q.h); });
     return { x: a, y: b, w: c - a, h: d - b };
   }
   function inPoly(px, py, poly) {
@@ -903,6 +903,23 @@
     for (const fx of [0, 0.25, 0.5, 0.75, 1]) for (const fy of [0, 0.25, 0.5, 0.75, 1]) out.push([b.x + b.w * fx, b.y + b.h * fy]);
     return out;
   }
+  // eraser strokes that belong to the picked objects (their holes must move / scale together with them)
+  function attachedErasers(picked, page) {
+    const list = S.pages[page === undefined ? S.cur : page] || [], ids = new Set(picked.map((o) => o.id)), out = [];
+    const ov = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    list.forEach((er, idx) => {
+      if (er.type !== 'eraser' || !er.pts) return;
+      const pad = er.size * 1.6 + 4, eb = bbox(er); eb.x -= pad; eb.y -= pad; eb.w += pad * 2; eb.h += pad * 2;
+      let mine = false, other = false;
+      for (let i = 0; i < idx; i++) {
+        const o = list[i]; if (o.type === 'eraser') continue;
+        if (!ov(eb, bbox(o))) continue;
+        if (ids.has(o.id)) mine = true; else other = true;
+      }
+      if (mine && !other) out.push(er);
+    });
+    return out;
+  }
   function lassoPick(poly) {
     return (S.pages[S.cur] || []).filter((o) => {
       if (o.type === 'eraser') return false;
@@ -919,7 +936,7 @@
     let picked = [];
     if (len < 28 || pts.length < 12) { const o = hitTest(pts[0], pts[1]); if (o) picked = [o]; }
     else picked = lassoPick(pts);
-    if (picked.length) { S.grp = { page: S.cur, ids: picked.map((o) => o.id) }; toast(picked.length + (picked.length === 1 ? ' object selected' : ' objects selected') + '. Drag to move, corner to resize.', { ms: 1800 }); }
+    if (picked.length) { S.grp = { page: S.cur, ids: picked.concat(attachedErasers(picked)).map((o) => o.id) }; toast(picked.length + (picked.length === 1 ? ' object selected' : ' objects selected') + '. Drag to move, corner to resize.', { ms: 1800 }); }
     else { S.grp = null; toast('Nothing inside the circle. Draw a loop around the objects you want.', { ms: 2200 }); }
     render();
   }
@@ -934,11 +951,11 @@
     const b = grpBox(list), k = S.scale;
     box.classList.remove('hidden'); bar.classList.remove('hidden');
     box.style.left = (b.x - S.vx) * k + 'px'; box.style.top = (b.y - S.vy) * k + 'px'; box.style.width = b.w * k + 'px'; box.style.height = b.h * k + 'px';
-    const cnt = $('#selCount'); cnt.classList.remove('hidden'); cnt.textContent = list.length + ' selected';
+    const cnt = $('#selCount'); cnt.classList.remove('hidden'); cnt.textContent = list.filter((o) => o.type !== 'eraser').length + ' selected';
     $('#selFont').classList.add('hidden'); $('#selFill').classList.add('hidden');
-    $('#selColorWrap').classList.toggle('hidden', list.every((o) => o.type === 'image'));
+    $('#selColorWrap').classList.toggle('hidden', list.every((o) => o.type === 'image' || o.type === 'eraser'));
     $('#selFull').classList.add('hidden'); $('#selStretch').classList.add('hidden');
-    const first = list.find((o) => o.type !== 'image');
+    const first = list.find((o) => o.type !== 'image' && o.type !== 'eraser');
     if (first) $('#selColor').style.background = /^#[0-9a-f]{6}$/i.test(first.color) ? first.color : '#000000';
     const bw = bar.offsetWidth || 160, sw = stage.clientWidth;
     let left = Math.max(6, Math.min(sw - bw - 6, (b.x - S.vx) * k + (b.w * k) / 2 - bw / 2));
@@ -958,7 +975,7 @@
     render();
   }
   function recolorGrp(c) {
-    grpObjs().forEach((o) => { if (o.type === 'image') return; o.color = c; emit('obj:replace', { page: S.grp.page, obj: clone(o) }); });
+    grpObjs().forEach((o) => { if (o.type === 'image' || o.type === 'eraser') return; o.color = c; emit('obj:replace', { page: S.grp.page, obj: clone(o) }); });
     render();
   }
 
@@ -1575,7 +1592,7 @@
       select(o);
       if (dbl && o.type === 'text') { editText(o); return; }
       bC.setPointerCapture(e.pointerId);
-      S.xf = { mode: 'move', id: o.id, page: S.cur, orig: clone(o), x0: x, y0: y, last: 0, moved: false };
+      S.xf = { mode: 'move', id: o.id, page: S.cur, orig: clone(o), x0: x, y0: y, last: 0, moved: false, att: attachedErasers([o]).map((q) => ({ id: q.id, orig: clone(q) })) };
       return;
     }
     if (!canDraw() || performance.now() < (S.noDraw || 0)) return;
@@ -1633,14 +1650,16 @@
       if (!xf.moved && Math.hypot(dx, dy) < 3) return;
       xf.moved = true;
       moveObj(o, xf.orig, dx, dy);
+      (xf.att || []).forEach((a) => { const q = findObj(xf.page, a.id); if (q) moveObj(q, a.orig, dx, dy); });
     } else {
       const b = bbox(xf.orig);
       let sx = Math.max(0.08, (x - b.x) / b.w), sy = Math.max(0.08, (y - b.y) / b.h);
       if (xf.orig.type === 'image' || xf.orig.type === 'text') sx = sy = Math.max(sx, sy);
       scaleObj(o, xf.orig, b.x, b.y, sx, sy);
+      (xf.att || []).forEach((a) => { const q = findObj(xf.page, a.id); if (q) scaleObj(q, a.orig, b.x, b.y, sx, sy); });
     }
     const t = performance.now();
-    if (t - xf.last > 60) { xf.last = t; emit('obj:geom', { page: xf.page, id: xf.id, g: geomOf(o) }); }
+    if (t - xf.last > 60) { xf.last = t; emit('obj:geom', { page: xf.page, id: xf.id, g: geomOf(o) }); (xf.att || []).forEach((a) => { const q = findObj(xf.page, a.id); if (q) emit('obj:geom', { page: xf.page, id: a.id, g: geomOf(q) }); }); }
     render();
   }
   function xformEnd() {
@@ -1651,7 +1670,7 @@
       return;
     }
     const o = findObj(xf.page, xf.id);
-    if (o && (xf.moved || xf.mode === 'resize')) emit('obj:geom', { page: xf.page, id: xf.id, g: geomOf(o) });
+    if (o && (xf.moved || xf.mode === 'resize')) { emit('obj:geom', { page: xf.page, id: xf.id, g: geomOf(o) }); (xf.att || []).forEach((a) => { const q = findObj(xf.page, a.id); if (q) emit('obj:geom', { page: xf.page, id: a.id, g: geomOf(q) }); }); }
   }
 
   function eraseAt(x, y) {
@@ -1738,7 +1757,7 @@
     if (!o || !isTeacher()) return;
     e.preventDefault(); e.stopPropagation();
     handle.setPointerCapture(e.pointerId);
-    S.xf = { mode: 'resize', id: o.id, page: S.sel.page, orig: clone(o), last: 0, moved: true };
+    S.xf = { mode: 'resize', id: o.id, page: S.sel.page, orig: clone(o), last: 0, moved: true, att: attachedErasers([o], S.sel.page).map((q) => ({ id: q.id, orig: clone(q) })) };
   });
   handle.addEventListener('pointermove', (e) => { if (S.xf && (S.xf.mode === 'resize' || S.xf.mode === 'gresize')) xformMove(e); });
   handle.addEventListener('pointerup', () => { if (S.xf && (S.xf.mode === 'resize' || S.xf.mode === 'gresize')) xformEnd(); });
@@ -2386,7 +2405,7 @@
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (isTeacher()) emit(e.shiftKey ? 'obj:redo' : 'obj:undo', { page: S.cur }); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); if (isTeacher()) emit('obj:redo', { page: S.cur }); return; }
-      if ((e.ctrlKey || e.metaKey) && k === 'a' && isTeacher()) { e.preventDefault(); setTool('lasso'); const all = (S.pages[S.cur] || []).filter((o) => o.type !== 'eraser'); S.grp = all.length ? { page: S.cur, ids: all.map((o) => o.id) } : null; render(); return; }
+      if ((e.ctrlKey || e.metaKey) && k === 'a' && isTeacher()) { e.preventDefault(); setTool('lasso'); const all = (S.pages[S.cur] || []).filter((o) => o.type !== 'eraser'); S.grp = all.length ? { page: S.cur, ids: all.concat(attachedErasers(all)).map((o) => o.id) } : null; render(); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSel(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && (S.sel || S.grp)) { e.preventDefault(); deleteSel(); return; }
