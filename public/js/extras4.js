@@ -76,11 +76,13 @@
       btn.addEventListener('click', () => { was = S.tool === m; }, true);
       btn.addEventListener('click', () => {
         ['#stampMenu', '#shapeMenu', '#penMenu'].forEach((q) => { const e = $(q); if (e) e.classList.add('hidden'); });
+        if (m === 'eraser') { pop.classList.add('hidden'); return; } // eraser: size & type open on double click
         if (!was) { pop.classList.add('hidden'); return; } // first click only picks the tool
         if (!pop.classList.contains('hidden') && mode === m) { pop.classList.add('hidden'); return; }
         mode = m; draw(); pop.classList.remove('hidden'); place(btn);
       });
     });
+    (() => { const eb = $('.tool[data-tool="eraser"]'); eb.addEventListener('dblclick', (e) => { e.preventDefault(); mode = 'eraser'; draw(); pop.classList.remove('hidden'); place(eb); }); })();
     document.querySelectorAll('.tool[data-tool]').forEach((b) => b.addEventListener('click', () => { if (!['hl', 'eraser'].includes(b.dataset.tool)) pop.classList.add('hidden'); }));
     document.addEventListener('pointerdown', (e) => { if (!pop.classList.contains('hidden') && !e.target.closest('#toolPop') && !e.target.closest('.tool[data-tool="hl"]') && !e.target.closest('.tool[data-tool="eraser"]')) pop.classList.add('hidden'); });
     SB.hook('left', () => pop.classList.add('hidden'));

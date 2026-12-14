@@ -687,7 +687,7 @@
       case 'eraser': {
         if (o.type === 'pen' && o.ps && o.pts && o.pts.length >= 2) { drawPenStyle(ctx, o); break; }
         ctx.strokeStyle = ctx.fillStyle = o.color || '#000';
-        if (o.type === 'eraser') { ctx.lineWidth = o.size * 3; ctx.globalCompositeOperation = 'destination-out'; }
+        if (o.type === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; if (o.pts && o.pts.length >= 2) { ctx.lineWidth = o.size * 3.7; ctx.globalAlpha = 0.35; strokePath(ctx, o.pts); ctx.globalAlpha = 1; } ctx.lineWidth = o.size * 3; }
         else if (o.type === 'hl') { const hs = o.hs || 'classic'; ctx.lineWidth = o.size * (hs === 'thin' ? 1.6 : 3.2); ctx.globalAlpha = hs === 'soft' ? 0.2 : hs === 'bold' ? 0.62 : 0.38; ctx.lineCap = hs === 'round' || hs === 'thin' ? 'round' : 'square'; }
         else ctx.lineWidth = o.size;
         if (o.pts && o.pts.length >= 2) strokePath(ctx, o.pts);
@@ -1662,6 +1662,7 @@
 
   function onMove(e) {
     updateCursor(e);
+    if (S.tool === 'eraser' && (S.drawing || S.erasing)) { const rr = stage.getBoundingClientRect(); chalkDust(e.clientX - rr.left, e.clientY - rr.top, Math.max(10, S.eSize * 3 * S.scale)); }
     if (S.erasing) { eraseAt(...pos(e)); return; }
     if (S.xf) { xformMove(e); return; }
     if (S.lasso) {
@@ -1743,6 +1744,42 @@
   handle.addEventListener('pointerup', () => { if (S.xf && (S.xf.mode === 'resize' || S.xf.mode === 'gresize')) xformEnd(); });
   handle.addEventListener('pointercancel', () => { if (S.xf && (S.xf.mode === 'resize' || S.xf.mode === 'gresize')) xformEnd(); });
 
+  // chalk dust that flies off the eraser (local visual only)
+  const dust = { c: null, x: null, p: [], raf: 0 };
+  function chalkDust(x, y, dia) {
+    if (!dust.c) { const c = document.createElement('canvas'); c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:6'; stage.appendChild(c); dust.c = c; dust.x = c.getContext('2d'); }
+    const r = stage.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    if (dust.c.width !== Math.round(r.width * d)) { dust.c.width = Math.round(r.width * d); dust.c.height = Math.round(r.height * d); }
+    // colours of the ink that is under the eraser right now, so the dust has the same colour as the line
+    const k = bC.width / (r.width || 1), rad = Math.max(6, Math.min(60, dia * 0.5 * k)), cols = [];
+    try {
+      const x0 = Math.max(0, Math.floor(x * k - rad)), y0 = Math.max(0, Math.floor(y * k - rad)), w = Math.min(bC.width - x0, Math.ceil(rad * 2)), h = Math.min(bC.height - y0, Math.ceil(rad * 2));
+      if (w > 0 && h > 0) {
+        const px = X.getImageData(x0, y0, w, h).data, st = Math.max(1, Math.floor(w / 12));
+        for (let j = 0; j < h; j += st) for (let i = 0; i < w; i += st) { const o = (j * w + i) * 4; if (px[o + 3] > 90) cols.push('rgb(' + px[o] + ',' + px[o + 1] + ',' + px[o + 2] + ')'); }
+      }
+    } catch (_) { return; }
+    if (!cols.length) return;
+    const n = 3 + Math.round(dia / 18);
+    for (let i = 0; i < n && dust.p.length < 220; i++) {
+      const a = Math.random() * 6.283, rr = Math.random() * dia * 0.5;
+      dust.p.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr, vx: (Math.random() - 0.5) * 1.4, vy: -Math.random() * 0.6, s: 0.6 + Math.random() * 1.8, t: 0, life: 24 + Math.random() * 26, col: cols[(Math.random() * cols.length) | 0] });
+    }
+    if (!dust.raf) dust.raf = requestAnimationFrame(dustTick);
+  }
+  function dustTick() {
+    dust.raf = 0; const c = dust.c, g = dust.x, d = c.width / (stage.getBoundingClientRect().width || 1);
+    g.clearRect(0, 0, c.width, c.height);
+    dust.p = dust.p.filter((q) => q.t < q.life);
+    for (const q of dust.p) {
+      q.t++; q.x += q.vx; q.y += q.vy; q.vy += 0.07; q.vx *= 0.985;
+      g.globalAlpha = Math.max(0, 0.75 * (1 - q.t / q.life));
+      g.fillStyle = q.col; g.beginPath(); g.arc(q.x * d, q.y * d, q.s * d, 0, 6.283); g.fill();
+    }
+    g.globalAlpha = 1;
+    if (dust.p.length) dust.raf = requestAnimationFrame(dustTick);
+  }
+
   // brush-size ring that follows the mouse
   function updateCursor(e) {
     const ring = $('#cursorRing');
@@ -1754,8 +1791,11 @@
     ring.style.width = ring.style.height = dia + 'px';
     ring.style.left = e.clientX - r.left + 'px';
     ring.style.top = e.clientY - r.top + 'px';
-    ring.style.background = S.tool === 'eraser' ? 'rgba(255,255,255,.25)' : S.tool === 'hl' ? S.color + '55' : S.color;
+    ring.style.background = S.tool === 'eraser' ? 'rgba(255,255,255,.06)' : S.tool === 'hl' ? S.color + '55' : S.color;
     ring.style.borderStyle = S.tool === 'eraser' ? 'dashed' : 'solid';
+    ring.style.borderColor = S.tool === 'eraser' ? 'rgba(255,255,255,.95)' : '';
+    ring.style.boxShadow = S.tool === 'eraser' ? '0 0 0 1px rgba(0,0,0,.35)' : '';
+    ring.style.borderWidth = S.tool === 'eraser' ? '1.5px' : '';
   }
 
   // ---------- text tool (new text and editing existing text) ----------

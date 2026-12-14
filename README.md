@@ -206,4 +206,9 @@ If the server does not answer within about a second (Render free plan was asleep
 When the Render free server is asleep, `install.js` shows a centered card: bouncing logo, percentage + progress bar (fills while waiting, jumps to 100% when the server answers), changing status lines, a drawing doodle and rotating tips.
 
 ### Version numbering
-The landing page shows "App version vX.Y" (`index.html`, `#verTag`) and `public/sw.js` has the same number in `VERSION`. Raise both on every update: v1.6 → v1.7 → v1.8 …
+The landing page shows "App version vX.Y" (`index.html`, `#verTag`) and `public/sw.js` has the same number in `VERSION`. Raise both on every update: v1.8 → v1.9 → v2.0 → v2.1 …
+
+## 2.24 Chalk dust eraser (v2.0)
+- Eraser now gives a chalkboard feel: a white ring cursor, soft eraser edges, and chalk dust that flies off while you erase.
+- The dust has the same colour as the line being erased (red line gives red dust, white gives white), and no dust shows where there is nothing to erase.
+- Eraser size and type now open with a **double click** on the Eraser button (single click only picks the tool).
