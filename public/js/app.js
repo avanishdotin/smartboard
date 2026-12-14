@@ -942,9 +942,38 @@
       return inside / s.length >= 0.45 || (inside / s.length >= 0.3 && inPoly(c[0], c[1], poly));
     });
   }
+  // A pen / marker line that is only partly erased is cut into separate pieces, one for each part that is still visible,
+  // so the lasso and the Select tool only ever pick (and move) what you can really see.
+  function trimErased() {
+    const list = S.pages[S.cur]; if (!list || !list.some((q) => q.type === 'eraser')) return;
+    for (const o of list.slice()) {
+      if ((o.type !== 'pen' && o.type !== 'hl') || !o.pts || o.pts.length < 4) continue;
+      const idx = list.indexOf(o); if (idx < 0) continue;
+      let hasEr = false; for (let j = idx + 1; j < list.length; j++) if (list[j].type === 'eraser') { hasEr = true; break; }
+      if (!hasEr) continue;
+      const P = o.pts, n = P.length / 2, frags = []; let cur = [], cut = false;
+      const ok = (x, y) => !erasedAt(list, idx, x, y);
+      for (let i = 0; i < n; i++) {
+        const x = P[2 * i], y = P[2 * i + 1];
+        if (!ok(x, y)) { cut = true; if (cur.length >= 4) frags.push(cur); cur = []; continue; }
+        cur.push(x, y);
+        if (i + 1 < n) {
+          const x2 = P[2 * i + 2], y2 = P[2 * i + 3], L = Math.hypot(x2 - x, y2 - y), st = Math.max(1, Math.ceil(L / 4));
+          let clear = true; for (let k = 1; k < st && clear; k++) clear = ok(x + ((x2 - x) * k) / st, y + ((y2 - y) * k) / st);
+          if (!clear) { cut = true; if (cur.length >= 4) frags.push(cur); cur = []; }
+        }
+      }
+      if (cur.length >= 4) frags.push(cur);
+      if (!cut || !frags.length) continue; // untouched, or fully erased (nothing left to pick)
+      list.splice(list.indexOf(o), 1); emit('obj:del', { page: S.cur, id: o.id });
+      frags.forEach((f) => { const c = clone(o); c.id = uid(); c.pts = f; list.push(c); emit('obj:add', { page: S.cur, obj: clone(c) }); });
+    }
+    render();
+  }
   function lassoEnd() {
     const pts = S.lasso; S.lasso = null;
     if (!pts) return;
+    trimErased();
     let len = 0; for (let i = 2; i < pts.length; i += 2) len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
     let picked = [];
     if (len < 28 || pts.length < 12) { const o = hitTest(pts[0], pts[1]); if (o) picked = [o]; }
@@ -1597,6 +1626,7 @@
     if (S.tool === 'select') {
       if (!isTeacher()) return;
       e.preventDefault();
+      trimErased();
       const [x, y] = pos(e);
       const o = hitTest(x, y);
       if (!o) { select(null); return; }
