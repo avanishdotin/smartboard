@@ -208,8 +208,9 @@ When the Render free server is asleep, `install.js` shows a centered card: bounc
 ### Version numbering
 The landing page shows "App version vX.Y" (`index.html`, `#verTag`) and `public/sw.js` has the same number in `VERSION`. Raise both on every update: v1.8 → v1.9 → v2.0 → v2.1 …
 
-## 2.24 Chalk dust eraser (v2.4)
+## 2.24 Chalk dust eraser (v2.5)
 - Eraser now gives a chalkboard feel: a white ring cursor, soft eraser edges, and chalk dust that flies off while you erase.
 - The dust has the same colour as the line being erased (red line gives red dust, white gives white), and no dust shows where there is nothing to erase.
 - Eraser size and type now open when you click the Eraser button a second time (first click only picks the eraser).
-- Fix (v2.4): erased gaps now move and resize together with the line they were erased from (before, the gap stayed behind and the moved line looked whole again, leaving a white patch on the board). Works with the lasso, Ctrl+A and the Select tool.
+- Fix (v2.5): erased gaps now move and resize together with the line they were erased from (before, the gap stayed behind and the moved line looked whole again, leaving a white patch on the board). Works with the lasso, Ctrl+A and the Select tool.
+- Fix (v2.5): a line (or part of a line) that is already erased can no longer be picked by the lasso or the Select tool.

@@ -849,9 +849,19 @@
     return x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol;
   }
 
+  // true when a later eraser stroke has already wiped the spot (x, y) of list[idx]
+  function erasedAt(list, idx, x, y) {
+    for (let j = idx + 1; j < list.length; j++) {
+      const er = list[j]; if (er.type !== 'eraser' || !er.pts) continue;
+      const r = er.size * 1.5, p = er.pts;
+      if (p.length < 4) { if (Math.hypot(x - p[0], y - p[1]) <= r) return true; continue; }
+      for (let i = 0; i + 3 < p.length; i += 2) if (segDist(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= r) return true;
+    }
+    return false;
+  }
   function hitTest(x, y) {
     const list = S.pages[S.cur] || [];
-    for (let i = list.length - 1; i >= 0; i--) if (hit(list[i], x, y)) return list[i];
+    for (let i = list.length - 1; i >= 0; i--) if (hit(list[i], x, y) && !erasedAt(list, i, x, y)) return list[i];
     return null;
   }
 
@@ -921,9 +931,12 @@
     return out;
   }
   function lassoPick(poly) {
-    return (S.pages[S.cur] || []).filter((o) => {
+    const all = S.pages[S.cur] || [];
+    return all.filter((o) => {
       if (o.type === 'eraser') return false;
-      const s = samplesOf(o);
+      const idx = all.indexOf(o);
+      const s = samplesOf(o).filter((q) => !erasedAt(all, idx, q[0], q[1])); // parts that are already erased cannot be picked
+      if (!s.length) return false;
       const inside = s.filter((p) => inPoly(p[0], p[1], poly)).length;
       const c = s[Math.floor(s.length / 2)];
       return inside / s.length >= 0.45 || (inside / s.length >= 0.3 && inPoly(c[0], c[1], poly));
